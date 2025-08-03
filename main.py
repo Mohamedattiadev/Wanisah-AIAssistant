@@ -1,5 +1,5 @@
 # ==============================================================================
-# Wanisah AI Assistant - Final Version
+# Wanisah AI Assistant - Final Automated Version
 # ==============================================================================
 
 # --- Standard Library Imports ---
@@ -8,95 +8,150 @@ import sys
 import json
 import subprocess
 import time
-import pyttsx3
-import gtts
+import atexit
+import socket
 import pyaudio
 import vosk
 import google.generativeai as genai
+import requests
 from gpt4all import GPT4All
 from config.keys import gemini_api_key
 from tools import email_service, todo_service, local_commands, weather, calculator
 from google.api_core import exceptions
-from config.startup import display_banner
-from config.persona import system_prompt
 
 # ==============================================================================
-# SUPPRESS STARTUP LOGS & DISPLAY BANNER
+# INITIALIZATION & CONFIGURATION
 # ==============================================================================
 
-# Redirect stderr to hide verbose startup logs
-original_stderr = sys.stderr
-sys.stderr = open(os.devnull, 'w')
+# --- Configuration ---
+PIPER_MODELS = {
+    'en': 'en_US-ryan-medium',
+    'tr': 'tr_TR-dfki-medium'
+}
+PIPER_PORTS = {
+    'en': 5000,
+    'tr': 5001
+}
 
-display_banner()
+# --- State Management ---
+current_lang = 'en'
+piper_servers = {} # To hold the server processes
 
-# ==============================================================================
-# INITIALIZATION
-# ==============================================================================
+# --- Server Management Functions ---
+def wait_for_server(port, timeout=15.0):
+    """Waits for a server to become available on a given port."""
+    start_time = time.monotonic()
+    while True:
+        try:
+            with socket.create_connection(("localhost", port), timeout=timeout):
+                print(f"Server on port {port} is ready.")
+                return True
+        except (socket.timeout, ConnectionRefusedError):
+            if time.monotonic() - start_time >= timeout:
+                print(f"Error: Timed out waiting for server on port {port}.")
+                return False
+            time.sleep(0.5)
 
-# --- Text-to-Speech Engine (for fallback) ---
-offline_engine = pyttsx3.init()
-offline_engine.setProperty('rate', 175) 
+def start_piper_servers():
+    """Starts a Piper HTTP server for each language and waits for it to be ready."""
+    print("Starting Piper TTS servers in the background...")
+    for lang, model_name in PIPER_MODELS.items():
+        port = PIPER_PORTS[lang]
+        command = [
+            sys.executable, "-m", "piper.http_server",
+            "--model", model_name,
+            "--port", str(port)
+        ]
+        server_process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        piper_servers[lang] = server_process
+        print(f"Launched Piper server for '{lang}' on port {port} (PID: {server_process.pid})")
+        
+        # Wait for the server to become responsive
+        wait_for_server(port)
 
-# --- Offline Speech-to-Text (Vosk) ---
-VOSK_MODEL_PATH = "vosk-model"
-if not os.path.exists(VOSK_MODEL_PATH):
-    raise FileNotFoundError("Vosk model not found. Please download and place it in the 'vosk-model' directory.")
-vosk_model = vosk.Model(VOSK_MODEL_PATH)
-vosk_recognizer = vosk.KaldiRecognizer(vosk_model, 16000)
+def shutdown_piper_servers():
+    """Shuts down all running Piper server processes."""
+    print("\nShutting down Piper TTS servers...")
+    for lang, process in piper_servers.items():
+        if process.poll() is None:
+            print(f"Terminating server for '{lang}' (PID: {process.pid})")
+            process.kill()
+    print("Shutdown complete.")
+
+atexit.register(shutdown_piper_servers)
+
+# --- Vosk STT Models ---
+print("Loading Vosk STT models...")
+vosk_models = {
+    'en': vosk.Model("models/vosk-model"),
+    'tr': vosk.Model("models/vosk-model-tr")
+}
 mic = pyaudio.PyAudio()
+print("Vosk STT models loaded.")
 
-# --- Offline AI Model (for on-demand use) ---
+# --- Offline AI Model ---
 print("Loading offline AI model...")
 offline_model = GPT4All("orca-mini-3b-gguf2-q4_0.gguf", device='cpu')
 print("Offline AI model loaded.")
 
-# --- Online AI Model (for general conversation) ---
+# --- Online AI Model ---
 genai.configure(api_key=gemini_api_key)
-gemini_model = genai.GenerativeModel('gemini-2.5-flash')
+gemini_model = genai.GenerativeModel('gemini-1.5-flash')
+system_prompt = (
+    "You are Wanisah, a hyper-efficient and intelligent desktop assistant..." # Your persona prompt here
+)
 chat_session = gemini_model.start_chat(history=[
     {'role': 'user', 'parts': [system_prompt]},
     {'role': 'model', 'parts': ["Understood. I will be direct and efficient."]}
 ])
-
-# Restore stderr so we can see runtime errors
-sys.stderr = original_stderr
-print("All models loaded successfully.")
 
 
 # ==============================================================================
 # CORE FUNCTIONS
 # ==============================================================================
 
-def speak(text):
-    """Saves speech, speeds it up with FFmpeg, and then plays it."""
-    print(f"Wanisah: {text}")
+def speak(text, lang=None):
+    """Sends text to the correct local Piper HTTP server and streams the audio."""
+    global current_lang
+    lang_to_use = lang or current_lang
+    port = PIPER_PORTS.get(lang_to_use)
+
+    if not port:
+        print(f"Error: No port configured for language '{lang_to_use}'")
+        return
+
+    print(f"Wanisah ({lang_to_use}): {text}")
     try:
-        tts = gtts.gTTS(text=text, lang="en", slow=False)
-        tts.save("response_normal.mp3")
-        subprocess.run(
-            ["ffmpeg", "-i", "response_normal.mp3", "-filter:a", "atempo=1.4", "-vn", "response_fast.mp3", "-y"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
-        subprocess.run(["mpg123", "-q", "response_fast.mp3"])
+        url = f"http://localhost:{port}"
+        payload = {'text': text}
+        player_process = subprocess.Popen(["aplay"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        
+        with requests.post(url, json=payload, stream=True) as r:
+            r.raise_for_status()
+            for chunk in r.iter_content(chunk_size=1024):
+                if chunk:
+                    player_process.stdin.write(chunk)
+        
+        player_process.stdin.close()
+        player_process.wait()
+
+    except requests.exceptions.ConnectionError:
+        print(f"Error: Could not connect to the Piper TTS server for '{lang_to_use}' on port {port}.")
     except Exception as e:
-        print(f"Online TTS failed: {e}. Falling back to offline voice.")
-        offline_engine.say(text)
-        offline_engine.runAndWait()
+        print(f"Error in TTS: {e}")
 
 
 def takeCommand():
-    """Listens for a command using the fast offline Vosk engine."""
-    vosk_recognizer = vosk.KaldiRecognizer(vosk_model, 16000)
+    """Listens for a command using the selected Vosk STT model."""
+    global current_lang
+    vosk_recognizer = vosk.KaldiRecognizer(vosk_models[current_lang], 16000)
     
     stream = mic.open(format=pyaudio.paInt16, channels=1, rate=16000, input=True, frames_per_buffer=4096)
-    print("Listening...")
+    print(f"Listening ({current_lang})...")
     stream.start_stream()
     
-    start_time = time.time()
-    
     try:
-        while time.time() - start_time < 15: # 15 second timeout
+        while True:
             data = stream.read(4096, exception_on_overflow=False)
             if vosk_recognizer.AcceptWaveform(data):
                 result = json.loads(vosk_recognizer.Result())
@@ -109,13 +164,11 @@ def takeCommand():
     finally:
         stream.stop_stream()
         stream.close()
-        
-    print("Listening timed out.")
     return ""
 
 
 def chat_online(query):
-    """Handles conversational chat using a response from Gemini."""
+    # (chat_online function remains the same as before)
     print("Sending to Gemini for a smart response...")
     try:
         response = chat_session.send_message(query)
@@ -129,7 +182,7 @@ def chat_online(query):
 
 
 def chat_offline(query):
-    """Handles conversational chat using the local GPT4All model."""
+    # (chat_offline function remains the same as before)
     prompt = f"User: {query}\nAssistant:"
     print("Generating response from offline model...")
     try:
@@ -145,14 +198,18 @@ def chat_offline(query):
 # ==============================================================================
 
 if __name__ == '__main__':
-    speak("System online. I am ready to assist you.")
+    start_piper_servers()
+    speak("System online.")
+    
     while True:
+        main_module = sys.modules[__name__]
+        
         query = takeCommand().lower()
         if not query:
             continue
 
-        # --- Strict Offline-First Router ---
-        if local_commands.handle_command(query, speak):
+        # --- Router Logic ---
+        if local_commands.handle_command(query, speak, main_module):
             continue
         elif "weather in" in query:
             city = query.replace("weather in", "").strip()
@@ -173,8 +230,9 @@ if __name__ == '__main__':
         elif "ask the local model" in query or "using offline ai" in query:
             prompt = query.replace("ask the local model", "").replace("using offline ai", "").strip()
             chat_offline(prompt)
-        elif "jarvis quit" in query or "wanisah quit" in query or "exit" in query:
+        elif "wanisah quit" in query or "exit" in query:
             speak("Goodbye, sir.")
+            mic.terminate()
             exit()
         else:
             chat_online(query)

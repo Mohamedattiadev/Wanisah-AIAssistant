@@ -6,6 +6,9 @@ venv/
 # Secrets - IMPORTANT
 config.py
 
+# Models
+models/
+
 # Generated media
 response.mp3
 response_fast.mp3
@@ -17,3 +20,8 @@ response_normal.mp3
 
 #keys
 config/keys.py
+
+# test
+test.sh
+test.wav
+

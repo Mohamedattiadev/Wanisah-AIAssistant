@@ -1,6 +1,14 @@
-mpg123
+git
+git-lfs
 python
 python-pip
+
+pyenv
+
 portaudio
-espeak
-ffmpeg
+alsa-utils
+
+onnxruntime
+espeak-ng
+
+unzip

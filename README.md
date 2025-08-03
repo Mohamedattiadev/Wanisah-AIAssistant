@@ -124,10 +124,37 @@ source venv/bin/activate.fish  # For Fish shell
 git clone https://github.com/your-username/wanisah-Assistant.git
 cd wanisah-Assistant
 
-# Make install script executable
+# Make the install script executable
 chmod +x install.sh
+```
 
-# Run it (you’ll be asked for your password)
+> 🧠 **Note for CPU-only devices (like mine):**
+
+Simply run the install script:
+
+```bash
+./install.sh
+```
+
+---
+
+> ⚙️ **Note for GPU-enabled devices:**
+
+1. Open the `requirements.txt` file and **replace** the following line:
+
+```text
+--extra-index-url https://download.pytorch.org/whl/cpu  # for torch for CPU-only devices (no GPU)
+```
+
+2. **With this line** (for CUDA 11.7 support):
+
+```text
+--extra-index-url https://download.pytorch.org/whl/cu117  # for torch with CUDA 11.7 (GPU support)
+```
+
+3. Then run the install script:
+
+```bash
 ./install.sh
 ```
 
@@ -162,7 +189,7 @@ The first time, it will download models (~2GB). This only happens once.
 
 Once ready, it will say:
 
-> "System online. I am ready to assist you."
+> "System online."
 
 ---
 
