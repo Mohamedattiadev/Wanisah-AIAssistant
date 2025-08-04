@@ -8,3 +8,6 @@ torch
 psutil
 requests
 pynput
+pyperclip
+thefuzz
+python-Levenshtein

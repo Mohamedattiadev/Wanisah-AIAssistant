@@ -23,7 +23,13 @@ Here are the available functions and examples of queries that should map to them
 - 'increase_volume', 'decrease_volume', 'mute_volume'
 
 # 📝 Productivity & Tools
-- 'calculate', 'send_email', 'add_todo', 'read_todo', 'clear_todo'
+- 'calculate'
+- 'send_email'
+- 'add_todo'
+- 'read_todo'
+- 'clear_todo'
+- 'start_dictation' 
+- 'yank_last_response' 
 
 # 🗣️ Language & Control
 - 'switch_language'

@@ -21,6 +21,8 @@
 
 ---
 
+![Wanisah CLI Screenshot](/assets/wanisah-cli.png)
+
 **Wanisah** is your own offline and privacy-friendly AI voice assistant, built specifically for Linux. It listens to you, talks back naturally, and helps you get things done — like opening apps, checking the weather, or managing tasks — all **without sending your voice or data to the cloud**.
 
 ---
