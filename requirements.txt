@@ -1,10 +1,10 @@
 --extra-index-url https://download.pytorch.org/whl/cpu # for torch for cpu only devices (no gpu)
 
 google-generativeai
-gpt4all
 vosk
 pyaudio
 piper-tts
 torch
 psutil
 requests
+pynput
